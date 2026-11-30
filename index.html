@@ -999,6 +999,59 @@ const MultiSelect = React.memo(function MultiSelect({ label, options, selected, 
   );
 });
 
+// Financial-year shortcut for the Month filter (Indian FY: Apr-Mar; FY27 = Apr'26 to Mar'27). It just selects the months of the chosen FY(s).
+function fyOfMonth(m) {
+  const mt = String(m).match(/([A-Za-z]+)'(\d+)/); if (!mt) return null;
+  const idx = MONTHS.indexOf(mt[1]); if (idx < 0) return null;
+  const yy = parseInt(mt[2], 10);
+  return 'FY' + String((idx >= 3 ? yy + 1 : yy) % 100).padStart(2, '0');
+}
+const FYSelect = React.memo(function FYSelect({ months, selectedMonths, onChange }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef();
+  useEffect(() => {
+    function hdl(e) { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }
+    document.addEventListener('mousedown', hdl);
+    return () => document.removeEventListener('mousedown', hdl);
+  }, []);
+  const fys = useMemo(() => {   // FY label -> its months present in the Month filter
+    const m = new Map();
+    for (const mo of months) { const f = fyOfMonth(mo); if (f) { if (!m.has(f)) m.set(f, []); m.get(f).push(mo); } }
+    return [...m.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  }, [months]);
+  const real = selectedMonths && selectedMonths !== FILTER_CLEARED && selectedMonths.size > 0;
+  const full = new Set(real ? fys.filter(([, ms]) => ms.every(x => selectedMonths.has(x))).map(([f]) => f) : []);
+  const coveredCount = real ? fys.reduce((n, [f, ms]) => n + (full.has(f) ? ms.length : 0), 0) : 0;
+  const custom = real && coveredCount !== selectedMonths.size;   // months were hand-picked in the Month filter
+  function apply(set) {
+    if (set.size === 0) { onChange(new Set()); return; }
+    const out = new Set();
+    for (const [f, ms] of fys) if (set.has(f)) ms.forEach(x => out.add(x));
+    onChange(out);
+  }
+  function toggle(f) { const n = new Set(custom ? [] : full); if (n.has(f)) n.delete(f); else n.add(f); apply(n); }
+  const isAll = !real && selectedMonths !== FILTER_CLEARED;
+  return ce('div', { style: { position: 'relative' }, ref },
+    ce('button', { className: 'ms-btn' + (open ? ' open' : ''), onClick: () => setOpen(p => !p), title: 'Financial year (Apr to Mar): selects its months in the Month filter' },
+      'FY',
+      isAll ? ce('span', { style: { color: '#94A3B8', fontSize: 10 } }, 'All ▾')
+        : custom ? ce('span', { style: { color: '#64748B', fontSize: 10 } }, 'Custom ▾')
+        : selectedMonths === FILTER_CLEARED ? ce('span', { style: { color: '#64748B', fontSize: 10 } }, 'None ▾')
+        : ce('span', { className: 'ms-count' }, full.size),
+      isAll || selectedMonths === FILTER_CLEARED || custom ? null : ce('span', { style: { color: '#94A3B8', fontSize: 10 } }, '\u25BE')),
+    open && ce('div', { className: 'ms-dropdown' },
+      ce('div', { className: 'ms-dropdown-header' },
+        ce('span', { style: { fontSize: 10, fontWeight: 700, color: '#475569', textTransform: 'uppercase', letterSpacing: '.06em' } }, 'Financial year'),
+        ce('button', { onClick: () => { onChange(new Set()); setOpen(false); }, style: { fontSize: 10, background: 'none', border: 'none', color: '#E31837', cursor: 'pointer', fontWeight: 700 } }, 'All')),
+      ce('div', { className: 'ms-dropdown-list' },
+        fys.map(([f, ms]) => {
+          const ord = ms.slice().sort((a, b) => monthOrder(a) - monthOrder(b));
+          return ce('label', { key: f, className: 'ms-option' },
+            ce('input', { type: 'checkbox', checked: !custom && full.has(f), onChange: () => toggle(f) }),
+            ce('span', null, f, ce('span', { style: { color: '#94A3B8', fontSize: 10, marginLeft: 6 } }, ord[0] + ' – ' + ord[ord.length - 1])));
+        }))));
+});
+
 /* ════════════════════════════════════════════════════════════════════
    DIMENSION GRID WITH EXPAND/COLLAPSE SOURCE GROUPS + CONTRIB%
    agg        : { grand, grandSrc, dimAggs }
@@ -2436,6 +2489,7 @@ const FilterBar = React.memo(function FilterBar({ data, filters, onFiltersChange
   }, label);
 
   return ce('div', { className:'filter-bar' },
+    ce(FYSelect, { months, selectedMonths: filters.months, onChange: v => set('months', v) }),
     ce(MultiSelect, { label:'Month',     options:months,    selected:filters.months,    onChange: v => set('months', v) }),
     !viewerMode && ce(MultiSelect, { label:'Lead Type', options:leadTypes, selected:filters.leadTypes, onChange: v => set('leadTypes', v) }),
     !viewerMode && ce(MultiSelect, { label:'Source',    options:sources,   selected:filters.sources,   onChange: v => set('sources', v) }),
