@@ -927,7 +927,7 @@ function ExportBtn({ onClick }) {
 // has() returns false for every real option → zero records for that dimension.
 const FILTER_CLEARED = Object.freeze(new Set(['\x00']));
 
-const MultiSelect = React.memo(function MultiSelect({ label, options, selected, onChange }) {
+const MultiSelect = React.memo(function MultiSelect({ label, options, selected, onChange, pickOnly }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef();
@@ -948,7 +948,9 @@ const MultiSelect = React.memo(function MultiSelect({ label, options, selected, 
   function toggle(opt) {
     if (isClear) { onChange(new Set([opt])); return; }
     const next = new Set(selected || []);
-    if (isAll) {
+    if (isAll && pickOnly) {
+      next.add(opt);   // from "All", a click selects just that option
+    } else if (isAll) {
       options.forEach(o => { if (o !== opt) next.add(o); });
     } else {
       if (next.has(opt)) next.delete(opt); else next.add(opt);
@@ -998,6 +1000,28 @@ const MultiSelect = React.memo(function MultiSelect({ label, options, selected, 
     )
   );
 });
+
+// Segments: EV = iQube + Orbiter, Moped = XL100, ICE = every non-EV model (motorcycles, scooters and the Moped).
+const SEG_EV = ['TVS iQube', 'TVS Orbiter'], SEG_MOPED = ['TVS XL100'];
+const SEGMENTS = ['EV', 'Moped', 'ICE'];
+function segmentModels(seg, allModels) {
+  if (seg === 'EV') return SEG_EV;
+  if (seg === 'Moped') return SEG_MOPED;
+  return allModels.filter(m => !SEG_EV.includes(m));   // ICE includes the Moped (XL100)
+}
+function applySegment(f, allModels) {
+  const seg = f.segments;
+  if (seg === FILTER_CLEARED) return { ...f, models: FILTER_CLEARED, purchasedModels: FILTER_CLEARED };   // None selected: nothing
+  if (!seg || seg.size === 0) return f;
+  const names = new Set();
+  for (const sg of seg) segmentModels(sg, [...new Set(allModels)]).forEach(m => names.add(m));
+  const meet = cur => {
+    if (cur === FILTER_CLEARED) return FILTER_CLEARED;
+    const out = (!cur || cur.size === 0) ? new Set(names) : new Set([...cur].filter(m => names.has(m)));
+    return out.size ? out : FILTER_CLEARED;
+  };
+  return { ...f, models: meet(f.models), purchasedModels: meet(f.purchasedModels) };
+}
 
 // Financial-year shortcut for the Month filter (Indian FY: Apr-Mar; FY27 = Apr'26 to Mar'27). It just selects the months of the chosen FY(s).
 function fyOfMonth(m) {
@@ -2472,9 +2496,9 @@ const FilterBar = React.memo(function FilterBar({ data, filters, onFiltersChange
   }, [data.disp, data.pmr, data.u_pmr, maps, tab]);
 
   function set(key, val) { onFiltersChange({ ...filters, [key]: val }); }
-  function reset() { onFiltersChange({ months: new Set(), leadTypes: new Set(), sources: new Set(), models: new Set(), states: new Set(), cities: new Set(), purchasedModels: new Set() }); setRT('all'); }
+  function reset() { onFiltersChange({ months: new Set(), segments: new Set(), leadTypes: new Set(), sources: new Set(), models: new Set(), states: new Set(), cities: new Set(), purchasedModels: new Set() }); setRT('all'); }
 
-  const hasAnyFilter = [filters.months, filters.leadTypes, filters.sources, filters.models, filters.states, filters.cities, filters.purchasedModels]
+  const hasAnyFilter = [filters.months, filters.segments, filters.leadTypes, filters.sources, filters.models, filters.states, filters.cities, filters.purchasedModels]
     .some(s => s && s.size > 0) || RT !== 'all';
 
   const rtBtn = (val, label) => ce('button', {
@@ -2491,6 +2515,7 @@ const FilterBar = React.memo(function FilterBar({ data, filters, onFiltersChange
   return ce('div', { className:'filter-bar' },
     ce(FYSelect, { months, selectedMonths: filters.months, onChange: v => set('months', v) }),
     ce(MultiSelect, { label:'Month',     options:months,    selected:filters.months,    onChange: v => set('months', v) }),
+    ce(MultiSelect, { label:'Segment',   options:SEGMENTS,  selected:filters.segments||new Set(), pickOnly:true, onChange: v => set('segments', v) }),
     !viewerMode && ce(MultiSelect, { label:'Lead Type', options:leadTypes, selected:filters.leadTypes, onChange: v => set('leadTypes', v) }),
     !viewerMode && ce(MultiSelect, { label:'Source',    options:sources,   selected:filters.sources,   onChange: v => set('sources', v) }),
     ce(MultiSelect, { label:'Model',     options:models,    selected:filters.models,    onChange: v => set('models', v) }),
@@ -4937,7 +4962,10 @@ function App() {
   const [isPending, startT]       = useTransition();
   const [leadsMode, setLeadsMode] = useState('update');
   const [RT, setRT]               = useState('all');
-  const [filters, setFilters]     = useState({ months:new Set(), leadTypes:new Set(), sources:new Set(), models:new Set(), states:new Set(), cities:new Set(), purchasedModels:new Set() });
+  const [uiFilters, setFilters]   = useState({ months:new Set(), segments:new Set(), leadTypes:new Set(), sources:new Set(), models:new Set(), states:new Set(), cities:new Set(), purchasedModels:new Set() });
+  // Segment (EV / Moped / ICE) is applied through the existing Model (enquired model -> leads) and Purch. Model (purchased model -> retails)
+  // filters, so leads follow the enquired model and retails follow the model actually bought, on every tab.
+  const filters = useMemo(() => applySegment(uiFilters, data && data.maps ? data.maps.mdl : []), [uiFilters, data]);
   const [fontSize, setFontSize] = useState(_initFS);
   const bumpFS = useCallback((dir) => {
     setFontSize(cur => {
@@ -5316,7 +5344,7 @@ function App() {
         ce('div', { className:'fs-13',style:{color:'#64748B'} }, 'Fetching data from Apps Script…')
       ),
       effectiveData && ce('div', null,
-        tab !== 'vahan' && ce(FilterBar, { data:effectiveData, filters, onFiltersChange:f=>startT(()=>setFilters(f)), RT, setRT, viewerMode, tab }),
+        tab !== 'vahan' && ce(FilterBar, { data:effectiveData, filters:uiFilters, onFiltersChange:f=>startT(()=>setFilters(f)), RT, setRT, viewerMode, tab }),
         (tab === 'vahan' ? [] : filterNotes).map((t, i) => ce('div', { key:'fn'+i,
           className:'fs-10',style:{color:'#92400E',background:'#FFF3CD',border:'1px solid #F5A623',borderRadius:8,padding:'5px 12px',marginBottom:8}
         }, '⚠ ' + t)),
