@@ -1659,6 +1659,10 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
   const univ = univRaw || [];
   const csm  = csmRaw  || [];
   const getLR = useMemo(() => makeLR(data.rt_cols, RT), [data.rt_cols, RT]);
+  // DMS / VOC (Call Out) retail split. Present only in the new payload format
+  // ([..., L, R_all, R_dms, R_co]); rendered as their own columns beside Retail.
+  const showRT = !!data.rt_cols;
+  const getDC  = useMemo(() => showRT ? (row => [row[row.length-2], row[row.length-1]]) : (() => [0,0]), [showRT]);
   const hasCityF = !!(filters.cities && filters.cities.size > 0 && maps.city);
 
   const renderMonth = useCallback((M) => {
@@ -1666,7 +1670,7 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
     const univF = makeUnivFilter(filters);
     const pmRI = RT === 'dms' ? 1 : RT === 'co' ? 2 : 0;
     const bySrc = new Map();
-    let gL=0, gR=0;
+    let gL=0, gR=0, gRd=0, gRc=0;
     if (univF) {
       const seenRT = new Set();
       for (const row of univ) {
@@ -1675,13 +1679,14 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
         if (!allS && !filters.sources.has(src)) continue;
         if (!univF(row, maps)) continue;
         const [l, r_raw] = getLR(row);
-        let r = 0;
+        const [rd_raw, rc_raw] = getDC(row);
+        let r = 0, rd = 0, rc = 0;
         if (pmMaps) {
           const rtKey = row[0]+'|'+row[1]+'|'+row[4];
-          if (!seenRT.has(rtKey)) { seenRT.add(rtKey); const v = pmMaps.miSiLi.get(rtKey); r = v ? v[pmRI] : 0; }
-        } else { r = r_raw; }
-        gL+=l; gR+=r;
-        const c = bySrc.get(src)||[0,0]; c[0]+=l; c[1]+=r; bySrc.set(src,c);
+          if (!seenRT.has(rtKey)) { seenRT.add(rtKey); const v = pmMaps.miSiLi.get(rtKey); r = v ? v[pmRI] : 0; rd = v ? v[1] : 0; rc = v ? v[2] : 0; }
+        } else { r = r_raw; rd = rd_raw; rc = rc_raw; }
+        gL+=l; gR+=r; gRd+=rd; gRc+=rc;
+        const c = bySrc.get(src)||[0,0,0,0]; c[0]+=l; c[1]+=r; c[2]+=rd; c[3]+=rc; bySrc.set(src,c);
       }
     } else if (hasCityF && csm.length > 0) {
       // city-only filter — PM overlay not applied (no PM dim in csm)
@@ -1692,8 +1697,9 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
         const src = maps.src[row[1]];
         if (!allS && !filters.sources.has(src)) continue;
         const [l,r] = getLR(row);
-        gL+=l; gR+=r;
-        const c = bySrc.get(src)||[0,0]; c[0]+=l; c[1]+=r; bySrc.set(src,c);
+        const [rd, rc] = getDC(row);
+        gL+=l; gR+=r; gRd+=rd; gRc+=rc;
+        const c = bySrc.get(src)||[0,0,0,0]; c[0]+=l; c[1]+=r; c[2]+=rd; c[3]+=rc; bySrc.set(src,c);
       }
     } else {
       for (const row of sm) {
@@ -1701,10 +1707,13 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
         const src = maps.src[row[0]];
         if (!allS && !filters.sources.has(src)) continue;
         const [l, r_raw] = getLR(row);
+        const [rd_raw, rc_raw] = getDC(row);
         const pmOv = pmMaps && pmMaps.siLi.get(row[0]+'|'+row[1]);
-        const r = pmOv ? pmOv[pmRI] : (pmMaps ? 0 : r_raw);
-        gL+=l; gR+=r;
-        const c = bySrc.get(src)||[0,0]; c[0]+=l; c[1]+=r; bySrc.set(src,c);
+        const r  = pmOv ? pmOv[pmRI] : (pmMaps ? 0 : r_raw);
+        const rd = pmOv ? pmOv[1]    : (pmMaps ? 0 : rd_raw);
+        const rc = pmOv ? pmOv[2]    : (pmMaps ? 0 : rc_raw);
+        gL+=l; gR+=r; gRd+=rd; gRc+=rc;
+        const c = bySrc.get(src)||[0,0,0,0]; c[0]+=l; c[1]+=r; c[2]+=rd; c[3]+=rc; bySrc.set(src,c);
       }
     }
     if (gL === 0 && gR === 0) return null;
@@ -1719,17 +1728,19 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
               ce('th',{className:'left',style:{minWidth:160}},'Source'),
               ce('th',null,'Leads'),
               ce('th',null,'Retail'),
+              ...(showRT?[ce('th',{style:{color:'#7C3AED'}},'DMS'),ce('th',{style:{color:'#0891B2'}},'VOC')]:[]),
               ce('th',null,'Contrib%'),
               ce('th',null,'L2R%'),
             )
           ),
           ce('tbody', null,
-            ...sorted.map(([src,[l,r]]) => {
+            ...sorted.map(([src,[l,r,rd,rc]]) => {
               const tot = fin(l,r);
               return ce('tr',{key:src},
                 ce('td',{className:'label'},src),
                 ce('td',null,Nf(tot.l)),
                 ce('td',{style:{color:'#E31837',fontWeight:700}},Nf(tot.r)),
+                ...(showRT?[ce('td',{style:{color:'#7C3AED'}},Nf(rd)),ce('td',{style:{color:'#0891B2'}},Nf(rc))]:[]),
                 ce('td',null,gL>0?Pf(tot.l/gL*100):'—'),
                 ce('td',{style:{color:'#D97706',fontWeight:700}},tot.l2r>0?Pf(tot.l2r):'—'),
               );
@@ -1738,6 +1749,7 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
               ce('td',{className:'label',style:{color:'#1A237E'}},'∑ Grand Total'),
               ce('td',null,Nf(grand.l)),
               ce('td',{style:{color:'#E31837',fontWeight:700}},Nf(grand.r)),
+              ...(showRT?[ce('td',{style:{color:'#7C3AED'}},Nf(gRd)),ce('td',{style:{color:'#0891B2'}},Nf(gRc))]:[]),
               ce('td',null,'100.0%'),
               ce('td',{style:{color:'#D97706',fontWeight:700}},grand.l2r>0?Pf(grand.l2r):'—'),
             )
@@ -1745,12 +1757,12 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
         )
       )
     );
-  }, [sm, csm, univ, maps, filters, getLR, hasCityF, pmMaps, RT]);
+  }, [sm, csm, univ, maps, filters, getLR, getDC, showRT, hasCityF, pmMaps, RT]);
 
   const crossMonthTotals = useMemo(() => {
     const allS = !filters.sources || filters.sources.size === 0;
     const univF = makeUnivFilter(filters);
-    let gL=0, gR=0;
+    let gL=0, gR=0, gRd=0, gRc=0;
     const mSet = new Set(months);
     const bySrc = new Map();
     const pmRI = RT === 'dms' ? 1 : RT === 'co' ? 2 : 0;
@@ -1762,13 +1774,15 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
         if (!allS && !filters.sources.has(src)) continue;
         if (!univF(row, maps)) continue;
         const [l,r_raw] = getLR(row);
-        let r = r_raw;
+        const [rd_raw, rc_raw] = getDC(row);
+        let r = r_raw, rd = rd_raw, rc = rc_raw;
         if (pmMaps) {   // same Purch. Model rule as the per-month cards below
           const rtKey = row[0]+'|'+row[1]+'|'+row[4];
-          if (!seenRT.has(rtKey)) { seenRT.add(rtKey); const v = pmMaps.miSiLi.get(rtKey); r = v ? v[pmRI] : 0; } else r = 0;
+          if (!seenRT.has(rtKey)) { seenRT.add(rtKey); const v = pmMaps.miSiLi.get(rtKey); r = v ? v[pmRI] : 0; rd = v ? v[1] : 0; rc = v ? v[2] : 0; }
+          else { r = 0; rd = 0; rc = 0; }
         }
-        gL+=l; gR+=r;
-        const c=bySrc.get(src)||[0,0]; c[0]+=l; c[1]+=r; bySrc.set(src,c);
+        gL+=l; gR+=r; gRd+=rd; gRc+=rc;
+        const c=bySrc.get(src)||[0,0,0,0]; c[0]+=l; c[1]+=r; c[2]+=rd; c[3]+=rc; bySrc.set(src,c);
       }
     } else if (hasCityF && csm.length > 0) {
       for (const row of csm) {
@@ -1777,8 +1791,8 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
         if (!filters.cities.has(city)) continue;
         const src = maps.src[row[1]];
         if (!allS && !filters.sources.has(src)) continue;
-        const [l,r] = getLR(row); gL+=l; gR+=r;
-        const c=bySrc.get(src)||[0,0]; c[0]+=l; c[1]+=r; bySrc.set(src,c);
+        const [l,r] = getLR(row); const [rd,rc] = getDC(row); gL+=l; gR+=r; gRd+=rd; gRc+=rc;
+        const c=bySrc.get(src)||[0,0,0,0]; c[0]+=l; c[1]+=r; c[2]+=rd; c[3]+=rc; bySrc.set(src,c);
       }
     } else {
       for (const row of sm) {
@@ -1786,15 +1800,18 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
         const src = maps.src[row[0]];
         if (!allS && !filters.sources.has(src)) continue;
         const [l,r_raw] = getLR(row);
+        const [rd_raw, rc_raw] = getDC(row);
         const pmOv = pmMaps && pmMaps.siLi.get(row[0]+'|'+row[1]);
-        const r = pmOv ? pmOv[pmRI] : (pmMaps ? 0 : r_raw);
-        gL+=l; gR+=r;
-        const c=bySrc.get(src)||[0,0]; c[0]+=l; c[1]+=r; bySrc.set(src,c);
+        const r  = pmOv ? pmOv[pmRI] : (pmMaps ? 0 : r_raw);
+        const rd = pmOv ? pmOv[1]    : (pmMaps ? 0 : rd_raw);
+        const rc = pmOv ? pmOv[2]    : (pmMaps ? 0 : rc_raw);
+        gL+=l; gR+=r; gRd+=rd; gRc+=rc;
+        const c=bySrc.get(src)||[0,0,0,0]; c[0]+=l; c[1]+=r; c[2]+=rd; c[3]+=rc; bySrc.set(src,c);
       }
     }
     const sorted = [...bySrc.entries()].sort((a,b)=>b[1][0]-a[1][0]);
-    return { l:gL, r:gR, l2r:gL>0?gR/gL*100:0, sorted };
-  }, [sm, csm, univ, maps, filters, getLR, hasCityF, months, pmMaps, RT]);
+    return { l:gL, r:gR, rd:gRd, rc:gRc, l2r:gL>0?gR/gL*100:0, sorted };
+  }, [sm, csm, univ, maps, filters, getLR, getDC, hasCityF, months, pmMaps, RT]);
 
   return ce('div', {className:'fade-up'},
     crossMonthTotals.l > 0 && ce('div', { className:'card', style:{padding:'16px 18px',marginBottom:14,borderTop:'3px solid #003087'} },
@@ -1804,15 +1821,17 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
           ce('thead', null, ce('tr', null,
             ce('th',{className:'left',style:{minWidth:160}},'Source'),
             ce('th',null,'Leads'), ce('th',null,'Retail'),
+            ...(showRT?[ce('th',{style:{color:'#7C3AED'}},'DMS'),ce('th',{style:{color:'#0891B2'}},'VOC')]:[]),
             ce('th',null,'Contrib%'), ce('th',null,'L2R%'),
           )),
           ce('tbody', null,
-            ...crossMonthTotals.sorted.map(([src,[l,r]]) => {
+            ...crossMonthTotals.sorted.map(([src,[l,r,rd,rc]]) => {
               const tot=fin(l,r);
               return ce('tr',{key:src},
                 ce('td',{className:'label'},src),
                 ce('td',null,Nf(tot.l)),
                 ce('td',{style:{color:'#E31837',fontWeight:700}},Nf(tot.r)),
+                ...(showRT?[ce('td',{style:{color:'#7C3AED'}},Nf(rd)),ce('td',{style:{color:'#0891B2'}},Nf(rc))]:[]),
                 ce('td',null,crossMonthTotals.l>0?Pf(tot.l/crossMonthTotals.l*100):'—'),
                 ce('td',{style:{color:'#D97706',fontWeight:700}},tot.l2r>0?Pf(tot.l2r):'—'),
               );
@@ -1821,6 +1840,7 @@ const SourceTab = React.memo(function SourceTab({ data, filters, months, RT, pmM
               ce('td',{className:'label',style:{color:'#1A237E'}},'∑ Grand Total'),
               ce('td',null,Nf(crossMonthTotals.l)),
               ce('td',{style:{color:'#E31837',fontWeight:700}},Nf(crossMonthTotals.r)),
+              ...(showRT?[ce('td',{style:{color:'#7C3AED'}},Nf(crossMonthTotals.rd)),ce('td',{style:{color:'#0891B2'}},Nf(crossMonthTotals.rc))]:[]),
               ce('td',null,'100.0%'),
               ce('td',{style:{color:'#D97706',fontWeight:700}},crossMonthTotals.l2r>0?Pf(crossMonthTotals.l2r):'—'),
             )
