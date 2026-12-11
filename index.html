@@ -370,7 +370,7 @@ const { useState, useEffect, useMemo, useRef, useCallback, useTransition } = Rea
    ════════════════════════════════════════════════════════════════════ */
 async function fetchData() {
   let resp;
-  try { resp = await fetch(DATA_URL, { cache: 'no-store' }); }
+  try { resp = await fetch(DATA_URL, { cache: 'no-cache' }); }
   catch (e) { throw new Error('Network error: ' + e.message); }
   if (!resp.ok) throw new Error('HTTP ' + resp.status);
   const ds = new DecompressionStream('gzip');
@@ -3986,7 +3986,7 @@ const ModelPerfTab = React.memo(function ModelPerfTab({ data, filters, months, R
 let _dailyPromise = null;
 function loadDailyDetail() {
   if (!_dailyPromise) {
-    _dailyPromise = fetch('./data/tvs_daily.json.gz', { cache: 'no-store' }).then(async resp => {
+    _dailyPromise = fetch('./data/tvs_daily.json.gz', { cache: 'no-cache' }).then(async resp => {
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const reader = resp.body.pipeThrough(new DecompressionStream('gzip')).getReader();
       const chunks = [];
