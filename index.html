@@ -4824,6 +4824,19 @@ const VahanGapTab = React.memo(function VahanGapTab({ data }) {
   const mLabel = j => vh.months[j] + ((vh.cap || {})[vh.mkeys[j]] ? '*' : '');
   const periodTxt = months.map(mLabel).join(' + ');
 
+  // Staleness guard. When the Vahan source page cannot be read the pipeline keeps the previous Vahan
+  // block (so a bad scrape never fails the run), which means stale registrations look exactly like fresh
+  // ones. Compare Vahan's own "updated" date with the payload's sync time and say so when it falls behind.
+  const STALE_DAYS = 7;
+  const staleDays = useMemo(() => {
+    if (!vh || !vh.updated) return null;
+    const u = new Date(vh.updated + 'T00:00:00Z').getTime();
+    if (isNaN(u)) return null;
+    const sd = _syncDate(data && data.t);
+    return Math.floor(((sd ? sd.getTime() : Date.now()) - u) / 86400000);
+  }, [vh, data]);
+  const stale = staleDays != null && staleDays > STALE_DAYS;
+
   const toggleMonth = j => {
     const cur = new Set(months);
     if (cur.has(j)) { if (cur.size > 1) cur.delete(j); } else cur.add(j);
@@ -4843,6 +4856,13 @@ const VahanGapTab = React.memo(function VahanGapTab({ data }) {
     sub && ce('div', { className: 'fs-10', style: { color: '#64748B' } }, sub));
 
   return ce('div', { className: 'fade-up' },
+    stale && ce('div', { className: 'card', style: { padding: '12px 16px', marginBottom: 14, background: '#FEF2F2', border: '1px solid #FCA5A5' } },
+      ce('div', { className: 'fs-12', style: { fontWeight: 800, color: '#B91C1C', marginBottom: 4 } },
+        '\u26A0 Vahan data is ' + staleDays + ' days behind the rest of this dashboard'),
+      ce('div', { className: 'fs-11', style: { color: '#7F1D1D', lineHeight: 1.5 } },
+        'The last successful Vahan read was ' + dateTxt(vh.updated) + ', but the dashboard was rebuilt on ' + fmtSyncIST(data && data.t) + '. ' +
+        'The pipeline could not read the Vahan source page and kept the previous block, so every figure on this tab is as of ' + dateTxt(vh.through) + '. ' +
+        'Our leads and retails are trimmed to the same date, so the gap itself is still comparable \u2014 but none of it is current.')),
     ce('div', { className: 'card', style: { padding: '14px 18px', marginBottom: 14 } },
       ce('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'flex-end' } },
         ce('div', { style: xl ? { opacity: 0.45 } : null, title: xl ? 'The XL100 is petrol (ICE) only' : '' },
@@ -4869,7 +4889,7 @@ const VahanGapTab = React.memo(function VahanGapTab({ data }) {
           ce(MultiSelect, { label: 'State', options: states, selected: stF, onChange: setStF })),
         ce('div', { style: { marginLeft: 'auto', textAlign: 'right' } },
           ce('div', { className: 'fs-10', style: { color: '#64748B' } }, 'Vahan last updated'),
-          ce('div', { className: 'fs-13', style: { fontWeight: 700, color: '#334155' } }, dateTxt(vh.updated))))),
+          ce('div', { className: 'fs-13', style: { fontWeight: 700, color: stale ? '#B91C1C' : '#334155' }, title: stale ? staleDays + ' days behind the dashboard rebuild' : '' }, dateTxt(vh.updated))))),
 
     ce('div', { className: 'card', style: { padding: '14px 18px', marginBottom: 14, display: 'flex', flexWrap: 'wrap', gap: 28 } },
       kpi((xl ? 'XL100 (Moped) regs' : fuel === 'all' ? 'TVS retails (Vahan)' : fuel + ' retails (Vahan)'), Nf(Math.round(calc.TV)), periodTxt + ' · all India'),
