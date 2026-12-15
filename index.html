@@ -927,7 +927,7 @@ function ExportBtn({ onClick }) {
 // has() returns false for every real option → zero records for that dimension.
 const FILTER_CLEARED = Object.freeze(new Set(['\x00']));
 
-const MultiSelect = React.memo(function MultiSelect({ label, options, selected, onChange, pickOnly }) {
+const MultiSelect = React.memo(function MultiSelect({ label, options, selected, onChange }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const ref = useRef();
@@ -948,9 +948,7 @@ const MultiSelect = React.memo(function MultiSelect({ label, options, selected, 
   function toggle(opt) {
     if (isClear) { onChange(new Set([opt])); return; }
     const next = new Set(selected || []);
-    if (isAll && pickOnly) {
-      next.add(opt);   // from "All", a click selects just that option
-    } else if (isAll) {
+    if (isAll) {
       options.forEach(o => { if (o !== opt) next.add(o); });
     } else {
       if (next.has(opt)) next.delete(opt); else next.add(opt);
@@ -2535,7 +2533,7 @@ const FilterBar = React.memo(function FilterBar({ data, filters, onFiltersChange
   return ce('div', { className:'filter-bar' },
     ce(FYSelect, { months, selectedMonths: filters.months, onChange: v => set('months', v) }),
     ce(MultiSelect, { label:'Month',     options:months,    selected:filters.months,    onChange: v => set('months', v) }),
-    ce(MultiSelect, { label:'Segment',   options:SEGMENTS,  selected:filters.segments||new Set(), pickOnly:true, onChange: v => set('segments', v) }),
+    ce(MultiSelect, { label:'Segment',   options:SEGMENTS,  selected:filters.segments||new Set(), onChange: v => set('segments', v) }),
     !viewerMode && ce(MultiSelect, { label:'Lead Type', options:leadTypes, selected:filters.leadTypes, onChange: v => set('leadTypes', v) }),
     !viewerMode && ce(MultiSelect, { label:'Source',    options:sources,   selected:filters.sources,   onChange: v => set('sources', v) }),
     ce(MultiSelect, { label:'Model',     options:models,    selected:filters.models,    onChange: v => set('models', v) }),
