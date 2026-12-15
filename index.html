@@ -5643,6 +5643,8 @@ const DispersionTab = React.memo(function DispersionTab({ data, filters, months,
   // mdl_disp: maps enquired-model canonical name index → Retail Dispersion family,
   // used for same/cross-sell detection when comparing enquired vs purchased dimensions.
   const mdl_disp = maps.mdl_disp || maps.mdl;
+  // Enquired model whose Cross breakdown is expanded in the All-Months summary (null = none).
+  const [openCross, setOpenCross] = useState(null);
 
   // group by retail-attribution month → enquired_model_idx → purchased_model_idx → count
   const byMonth = useMemo(() => {
@@ -5881,19 +5883,21 @@ const DispersionTab = React.memo(function DispersionTab({ data, filters, months,
 
   // Build aggregated per-model dispersion for the summary table
   const dispSummaryRows = useMemo(() => {
-    const modelAcc = new Map(); // mdl name → { same, cross }
+    const modelAcc = new Map(); // mdl name → { same, cross, pm: Map(purchased family → count) }
     for (const [,mMap] of byMonth) {
       for (const [ei, piMap] of mMap) {
         const eMdl = maps.mdl[ei];
-        if (!modelAcc.has(eMdl)) modelAcc.set(eMdl, { same:0, cross:0 });
+        if (!modelAcc.has(eMdl)) modelAcc.set(eMdl, { same:0, cross:0, pm:new Map() });
         const e = modelAcc.get(eMdl);
         for (const [pi, cnt] of piMap) {
-          if (dlm[pi] !== 'Unknown' && dlm[pi] === mdl_disp[ei]) e.same+=cnt; else e.cross+=cnt;
+          if (dlm[pi] !== 'Unknown' && dlm[pi] === mdl_disp[ei]) { e.same += cnt; }
+          else { e.cross += cnt; const pn = dlm[pi]; e.pm.set(pn, (e.pm.get(pn) || 0) + cnt); }   // what they bought instead
         }
       }
     }
     return [...modelAcc.entries()]
-      .map(([m, e]) => ({ m, same:e.same, cross:e.cross, total:e.same+e.cross, disp:e.same+e.cross>0?e.cross/(e.same+e.cross)*100:0 }))
+      .map(([m, e]) => ({ m, same:e.same, cross:e.cross, total:e.same+e.cross, disp:e.same+e.cross>0?e.cross/(e.same+e.cross)*100:0,
+        pm: [...e.pm.entries()].sort((a,b) => (a[0]==='Unknown') - (b[0]==='Unknown') || b[1]-a[1]) }))   // biggest first, Unknown last
       .sort((a,b)=>b.total-a.total);
   }, [byMonth, maps, dlm, mdl_disp]);
 
@@ -5913,13 +5917,34 @@ const DispersionTab = React.memo(function DispersionTab({ data, filters, months,
             ce('th',{style:{minWidth:150}},'Dispersion%'),
           )),
           ce('tbody', null,
-            ...dispSummaryRows.map((r,i) => ce('tr',{key:i},
-              ce('td',{className:'label'},r.m),
-              ce('td',{style:{color:'#059669',fontWeight:700}},Nf(r.same)),
-              ce('td',{style:{color:'#E31837',fontWeight:700}},Nf(r.cross)),
-              ce('td',null,Nf(r.total)),
-              ce('td',null,DISP_BAR(r.disp)),
-            )),
+            ...dispSummaryRows.flatMap((r,i) => {
+              const isOpen = openCross === r.m, canOpen = r.cross > 0 && r.pm.length > 0;
+              const out = [ce('tr',{key:'r'+i, style: isOpen ? {background:'#FFF7F7'} : null},
+                ce('td',{className:'label'},r.m),
+                ce('td',{style:{color:'#059669',fontWeight:700}},Nf(r.same)),
+                ce('td',{style:{color:'#E31837',fontWeight:700,cursor:canOpen?'pointer':'default',userSelect:'none'},
+                  title: canOpen ? 'Show which models these customers actually bought' : '',
+                  onClick: () => { if (canOpen) setOpenCross(isOpen ? null : r.m); } },
+                  Nf(r.cross),
+                  canOpen && ce('span',{style:{marginLeft:5,fontSize:9,color:'#94A3B8'}}, isOpen ? '\u25BE' : '\u25B8')),
+                ce('td',null,Nf(r.total)),
+                ce('td',null,DISP_BAR(r.disp)),
+              )];
+              if (isOpen && canOpen) out.push(ce('tr',{key:'d'+i},
+                ce('td',{colSpan:5, style:{background:'#FFF7F7',padding:'8px 14px 12px',borderBottom:'1px solid #FECACA'}},
+                  ce('div',{style:{fontSize:10,fontWeight:700,color:'#B91C1C',letterSpacing:'.06em',textTransform:'uppercase',marginBottom:6}},
+                    'Bought instead \u2014 ' + Nf(r.cross) + ' retails'),
+                  ce('div',{style:{display:'flex',flexWrap:'wrap',gap:'3px 22px'}},
+                    r.pm.map(([pn,c],j) => ce('div',{key:j,style:{display:'flex',alignItems:'center',gap:8,minWidth:250,fontSize:11}},
+                      ce('span',{style:{flex:'1 1 auto',color: pn==='Unknown'?'#94A3B8':'#334155', fontWeight: pn==='Unknown'?400:600}}, pn),
+                      ce('span',{style:{fontFamily:'DM Mono,monospace',fontWeight:700,color:'#0f172a'}}, Nf(c)),
+                      ce('span',{style:{color:'#94A3B8',minWidth:40,textAlign:'right'}}, (c/r.cross*100).toFixed(1)+'%')
+                    ))
+                  )
+                )
+              ));
+              return out;
+            }),
             ce('tr',{className:'total-row'},
               ce('td',{className:'label'},'∑ Grand Total'),
               ce('td',{style:{color:'#059669',fontWeight:700}},Nf(crossMonthTotals.same)),
