@@ -1,6 +1,6 @@
 {
   "retail_raw": {
-    "rows": 204713
+    "rows": 205840
   },
   "Jul'26-LeadMaster": {
     "rows": 190649,
@@ -11,8 +11,8 @@
     "filtered_rows": 157672
   },
   "CPS-Current": {
-    "rows": 84445,
-    "filtered_rows": 84445,
+    "rows": 89148,
+    "filtered_rows": 89148,
     "month": 2612
   },
   "CPS-T1-PreviousMonth": {
@@ -25,5 +25,5 @@
     "filtered_rows": 249656,
     "month": 2610
   },
-  "date": "2026-12-14"
+  "date": "2026-12-15"
 }
