@@ -86,6 +86,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.HIST_DATA_PAT }}
 
+      - name: Download Vahan snapshot (private repo)
+        # The Vahan source page sits behind a Google login the runner cannot pass. A snapshot saved by
+        # hand while signed in lets the gap tab keep working; the tab shows how old it is.
+        continue-on-error: true
+        run: |
+          gh release download config \
+            --repo ${{ github.repository_owner }}/TVS-LDR-HistData \
+            --pattern "vahan_snapshot.html.gz" \
+            --dir TVS/ --clobber || echo "No Vahan snapshot published - only the live page will be tried"
+        env:
+          GH_TOKEN: ${{ secrets.HIST_DATA_PAT }}
+
       - name: Download live archive (closed months)
         continue-on-error: true
         run: |

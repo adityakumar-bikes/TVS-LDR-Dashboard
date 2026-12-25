@@ -4139,15 +4139,35 @@ try:
     print(f"  Vahan gap: data {_vh['from']} to {_vh['through']}, updated {_vh['updated']}; {len(_vh['st'])} states, {len(_vh['ct'])} city groups; "
           f"Vahan regs {sum(sum(x[:2]) for x in zip(*_vh['tot']['V'][:2])):,} (page says {_vh_json['stats']['tvs_regs']:,})", flush=True)
 except Exception as _e:
-    print(f"  WARNING: Vahan gap block not refreshed ({_e}); keeping the previous one", flush=True)
+    print(f"  WARNING: Vahan gap block not refreshed ({_e})", flush=True)
+    # Fallbacks, later cut-off wins: a snapshot of the page saved by hand while signed in (the source
+    # sits behind a Google login the runner cannot pass), and the block in the previous payload. Taking
+    # the later of the two means a snapshot that has gone stale can never drag the tab backwards. Both
+    # carry their own dates, and the tab warns when they fall more than a week behind the rebuild.
+    _old_vh = _snap_vh = None
     try:
         if _prod_path.exists():
             with gzip.open(_prod_path, 'rt', encoding='utf-8') as _pf:
                 _old_vh = json.load(_pf).get('vahan')
-            if _old_vh:
-                payload['vahan'] = _old_vh
     except Exception as _e2:
-        print(f"  WARNING: previous Vahan block not readable either ({_e2})", flush=True)
+        print(f"  WARNING: previous Vahan block not readable ({_e2})", flush=True)
+    try:
+        import vahan
+        _snap_path = Path(__file__).resolve().parent / 'vahan_snapshot.html.gz'
+        if _snap_path.exists():
+            with gzip.open(_snap_path, 'rt', encoding='utf-8') as _sf:
+                _s_json, _s_from, _s_thru, _s_upd = vahan.parse(_sf.read())
+            _snap_vh = vahan.build(_s_json, _s_from, _s_thru, _s_upd, payload, payload['maps'])
+    except Exception as _e3:
+        print(f"  WARNING: Vahan snapshot not usable ({_e3})", flush=True)
+    _cands = [b for b in (_old_vh, _snap_vh) if b and b.get('through')]
+    if _cands:
+        _pick = max(_cands, key=lambda b: b['through'])
+        payload['vahan'] = _pick
+        print(f"  Vahan gap: kept the {'snapshot' if _pick is _snap_vh else 'previous block'}, "
+              f"data through {_pick['through']}, updated {_pick['updated']}", flush=True)
+    else:
+        print("  WARNING: no Vahan block available at all", flush=True)
 
 # Pack the big tables column by column (lossless; the browser unpacks them on load). The upload is about 55% smaller.
 import columnar
