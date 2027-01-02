@@ -1,6 +1,6 @@
 {
   "retail_raw": {
-    "rows": 218800
+    "rows": 219082
   },
   "Jul'26-LeadMaster": {
     "rows": 190649,
@@ -11,19 +11,19 @@
     "filtered_rows": 157672
   },
   "CPS-Current": {
+    "rows": 6331,
+    "filtered_rows": 6331,
+    "month": 2701
+  },
+  "CPS-T1-PreviousMonth": {
     "rows": 170644,
     "filtered_rows": 170644,
     "month": 2612
   },
-  "CPS-T1-PreviousMonth": {
+  "CPS-T2-PrevToPrevMonth": {
     "rows": 170804,
     "filtered_rows": 170804,
     "month": 2611
   },
-  "CPS-T2-PrevToPrevMonth": {
-    "rows": 249656,
-    "filtered_rows": 249656,
-    "month": 2610
-  },
-  "date": "2027-01-01"
+  "date": "2027-01-02"
 }
